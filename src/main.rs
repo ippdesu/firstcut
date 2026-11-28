@@ -6,7 +6,7 @@ use std::net::IpAddr;
 use std::path::PathBuf;
 
 #[derive(Parser)]
-#[command(name = "pic_process", version, about = "索尼照片初筛评分工具")]
+#[command(name = "pic_process", version, about)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,

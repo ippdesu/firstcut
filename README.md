@@ -2,8 +2,7 @@
 
 用 Rust 编写的本地照片初筛评分与复核工具：支持单目录（`JPG + RAW` 同目录或子目录）与**双目录/双卡直连**（独立的 JPG 目录 + RAW 目录，兼容索尼 `.arw`、尼康 `.nef`/`.nrw`、佳能 `.cr2`/`.cr3`/`.crw`、松下 `.rw2`、富士 `.raf` 及 `.dng`/`.orf`/`.pef`），对 JPG 做**五维评分**（清晰度 / 曝光 / 噪点 / 构图 / 美学）与**连拍姿态去重**，提供本地 Web 复核界面，并输出 **CSV 报告** 与 **Lightroom XMP 星级侧车**。全程本地运行，照片不上传、不删改原片，Web UI 也不向源照片目录/存储卡写入任何状态文件。
 
-> **当前版本**：`v1.4.2`（提供 Windows 可执行程序与 Linux `amd64` / `arm64` 容器镜像）
-> **当前边界**：聚焦本地初筛、人工复核与 Lightroom 元数据交接；图像分析支持 SDR JPEG；darktable 批量 RAW 开发路线已停止（见 [历史研究档案](docs/history/DARKTABLE_PHASE2_RESEARCH.md)）。
+**v1.5.0** 支持直接从单卡或 JPG/RAW 双卡选片。即使还没跑评分，也能给照片打星、标记留用，再把选中的 JPG、配对 RAW 和星级侧车一起导出。分析和直方图使用 SDR JPEG。[Windows x64 下载](https://github.com/ippdesu/firstcut/releases/tag/v1.5.0) · [Linux amd64 / arm64 镜像](https://github.com/ippdesu/firstcut/pkgs/container/firstcut) · [版本说明与升级指南](docs/RELEASE_NOTES.md)
 
 ## 文档导航
 
@@ -49,7 +48,8 @@ CSV 报告 / XMP 侧车 / 非破坏导出 (output / export)  &  本地 Web 复�
 2. **模型目录**：发行包不含 AI 模型（见下方[模型准备](#模型准备一次性)）。请将模型放到 `firstcut-ui.exe` 同级的 `models/` 目录（开发环境下启动器也会自动向上查找仓库根目录的 `models/`）。
 3. **浏览、复核与导出**：
    - 浏览器自动打开并登录，立即展示扫描阶段与进度；未找到已有评分时，可切回欢迎页重选或先以未评分状态浏览，再通过侧栏**“重新评分”**触发跑批。
-   - 侧栏支持**“切换工作区 / 返回入口”**与**“关联同名 RAW 照片”**开关（偏好保存在本机工作区状态目录，UI 与 CLI 共用，不写入源照片目录）。
+   - 在灯箱按 `P` 留用、`X` 剔除、`U` 恢复未定，按 `1–5` 打星。要只复制留用照片，在「导出筛选结果」中选「仅导出全部『留用』照片」，先看预览再导出。
+   - 侧栏可以切换工作区。单目录模式可开关「关联同名 RAW 照片」，偏好由 UI 与 CLI 共用。双目录模式始终配对指定 RAW 目录。
    - 双目录模式下导出默认指向本机独立目标目录（记住上次导出路径，阻止写入源卡根目录/上级目录），并在内存中将最新人工星级合并进导出的 XMP 侧车。
    - 页面右上角提供**“重启服务”**（重载配置与快照）和**“退出程序”**（释放 `8787` 端口）；评分运行中会拒绝这两项操作。仅关闭浏览器标签页不会退出服务，再次双击 `firstcut-ui.exe` 可重新打开运行中的页面。
 
@@ -73,6 +73,7 @@ pic_process review <JPG目录> --raw-dir <RAW目录> --port 9000 --config stage.
 
 # 5. 将筛选命中的 JPG/RAW/XMP 非破坏性复制到目标目录（默认按 JPG/ + RAW/ 分开；双目录需指定绝对路径）
 pic_process export <照片目录> --min-stars 4 --keep-only --to Selected
+pic_process export <照片目录> --picked --to Selected --dry-run
 pic_process export <JPG目录> --raw-dir <RAW目录> --min-stars 4 --to D:\Export\Selected
 pic_process export <照片目录> --stars 4,5 --keep-only --layout flat --dry-run
 
@@ -81,7 +82,7 @@ pic_process config-template
 pic_process config-template --preset stage -o stage.toml
 
 # 7. 辅助工具
-pic_process-gallery <report.csv>                      # 生成静态 HTML 联系表（报告默认位于本机工作区状态目录）
+pic_process-gallery <工作区目录>/report.csv --photo-root <照片目录>   # 从工作区报告生成联系表
 pic_process-tune <照片目录>                            # 导出原始指标（默认 <照片目录>/.firstcut/metrics.csv）
 ```
 
@@ -107,9 +108,7 @@ pic_process-tune <照片目录>                            # 导出原始指标�
 
 ### 方式三：Linux / macOS（Docker 容器）
 
-Release 工作流向 GHCR 发布 `linux/amd64` 与 `linux/arm64` 双架构镜像（Apple Silicon M1–M4 可通过 Docker Desktop 原生运行 ARM64 Linux 镜像；原生 macOS 二进制尚未列入发行承诺）。
-
-> 首次发布到新仓库时，需在 GitHub 仓库关联的 `firstcut` package 设置中将可见性改为 **Public**，他人才能匿名拉取。
+Apple Silicon 用户可通过 Docker Desktop 运行 `linux/arm64` 镜像，Intel/AMD 机器使用 `linux/amd64`。Docker 会自动选择架构。使用本版本的 [compose.yaml](compose.yaml) 和 [.env.example](.env.example) 配置相册与持久化目录。
 
 1. 复制 `.env.example` 为 `.env`，生成随机访问凭据（`openssl rand -hex 32`）并填写路径（`DATA_DIR` 用于持久化保存缓存、人工决定与配置，跨 `docker compose down` 保留，且按 `PHOTO_DIR` 自动隔离不同相册）：
 
@@ -117,6 +116,7 @@ Release 工作流向 GHCR 发布 `linux/amd64` 与 `linux/arm64` 双架构镜像
 PHOTO_DIR=/Users/你的用户名/Pictures/活动目录
 DATA_DIR=/Users/你的用户名/firstcut-data
 MODEL_DIR=/Users/你的用户名/firstcut-models
+FIRSTCUT_IMAGE=ghcr.io/ippdesu/firstcut:1.5.0
 FIRSTCUT_ACCESS_TOKEN=<随机生成的 32-128 位凭据>
 ```
 
@@ -180,14 +180,14 @@ docker compose up -d
 ### 星级分档与连拍去重
 
 - **相对星级（默认 `star_mode = "relative"`）**：按批次内排名给星——5★ 前 10%、4★ 10%–30%、3★ 30%–65%、2★ 65%–90%、1★ 后 10%（同分并列取平均位次；建议整场活动一次评分，跨批次比较请看 `total_score`）。可切 `star_mode = "absolute"`（默认阈值 75/60/45/30）。
-- **人工决定优先**：通过复核界面设置的三态选片标记（留用 `P` / 未定 `U` / 剔除 `X`）、星级（未评分照片也可直接标记与打星）与连拍保留/舍弃覆盖统一持久化在本机工作区状态目录的 `decisions.sqlite`（兼容旧版 `burst-overrides.json`），重评分不会覆盖，并按照片内容指纹防止换卡后同路径误继承，同时同步作用于 CLI `score`（CSV/XMP）、`export` 与配对的 JPG/RAW。
+- **人工决定优先。** 星级、选片标记与连拍保留决定分别保存在本机工作区，重评分后仍然有效。`--picked` 导出人工留用的照片，`--keep-only` 按有效连拍保留结果筛选并包含非连拍单张。CSV 记录三态选片标记，XMP 交接星级和可用的评分、连拍信息。
 - **自适应连拍去重**：按 EXIF 时间 ≤ 2s 分连拍组 → dHash 汉明距离 ≤ 10 分近似子簇 → SCRFD 五关键点 10 维姿态描述子聚类（阈值 0.25）→ 每姿势簇保留 top-3（单组上限 20）。可在 `[dedup]` 关闭 `adaptive_keep` 回退纯 dHash 模式。`burst_keep` 仅为建议或人工标记，工具永不删除文件。
 
 ---
 
 ## 本地复核界面（`review`）
 
-- **缩略图墙、筛选与即时落盘**：分页懒加载、筛选排序自动记忆；默认按连拍组折叠显示代表帧，卡片角标与悬停快捷按钮支持一键**留用 / 剔除**，侧栏支持按**选片标记**筛选并一键**将当前筛选设为留用** / 批量清除 / 批量剔除；“连拍保留”支持「保留（含非连拍单张）」，点击或右键可展开整组、设置选片标记与保留覆盖。所有选片标记（`P`/`X`/`U`）、改星（`1–5`）与连拍保留覆盖均在每次操作时**立即同步持久化**到本机 `decisions.sqlite`（异常退出不丢进度）。侧栏筛选区可折叠并拖动调宽。
+- **筛选与批量标记。** 首页默认每个连拍组显示一张代表帧。批量留用、清除、剔除和「按当前左侧筛选」导出都作用于筛选命中的全部照片，包括其他页和被聚合折叠的帧。单张选片标记可在卡片或灯箱中修改，每次成功保存后都能从本机工作区恢复。
 - **1:1 原图灯箱与连拍并排对比**：按需流式直读原图并使用有界内存 LRU 预加载同组/邻近原图，支持滚轮缩放、拖拽平移（屏蔽浏览器原生拖拽与文本选中干扰）、双击复位、循环 `←/→` 切换（可在灯箱顶部工具栏与界面设置切换「跨组切换 / 锁定连拍组」，偏好保存在 `localStorage`）、底部同组胶片条与当前筛选排序保持一致、缩放百分比与带单位 EXIF（`f/`、`s`、`mm`）；支持勾选同组 2–4 张**同步缩放平移**对比合焦，并在灯箱顶部与并排窗格直接切换选片标记（快捷键 `P` 留用 / `X` 剔除 / `U` 取消标记）。侧栏排序支持总分、拍摄时间（新→旧 / 旧→新）与文件名（A→Z / Z→A）。
 - **RGBW 直方图**：可拖动悬浮面板，支持 W/R/G/B 通道独立开关，基于解码后 SDR JPEG 做网格抽样（默认 10%，可在设置中调为 1%–25%，仅内存缓存）。
 - **评分解释与场景反馈**：展示活动照片的五维子分、实际权重与贡献；支持记录真实场景纠正与备注至本机工作区状态目录的 `scene-feedback.jsonl`。
@@ -202,10 +202,10 @@ docker compose up -d
 | 路径 | 说明 |
 |---|---|
 | `cache.sqlite` | 可重建的分析缓存（删除后可重算） |
-| `decisions.sqlite` | 统一人工决定库：人工星级 + 人工三态选片标记（留用/剔除） + 人工连拍保留/舍弃覆盖（含照片内容指纹校验；兼容旧版 `burst-overrides.json`） |
+| `decisions.sqlite` | 人工星级、选片标记（留用／未定／剔除）及人工连拍覆盖。按照片内容指纹校验，兼容旧版 `burst-overrides.json` |
 | `scene-feedback.jsonl` | 场景标注与备注记录（上限 16 MiB） |
 | `config.toml` / `ui-preferences.json` | 工作区评分配置与 UI 偏好 |
-| `report.csv` / `scan-report.csv` / `metrics.csv` | 评分、扫描与调参报告 |
+| `report.csv` / `scan-report.csv` | 当前工作区的评分和扫描报告。独立工具 `pic_process-tune` 默认将调参报告写到照片目录的 `.firstcut/metrics.csv`，可用 `-o` 指定其他位置 |
 | `thumbs/v2/` | 有界缩略图缓存（8192 槽，每槽上限 64 KiB） |
 | `review.log` | 任务时间日志（严格限制单文件 256 KiB） |
 | `<导出目录>/.firstcut-export` | 导出清单与防重扫标记（上级相册扫描时自动跳过该导出子树；记录已导文件指纹以支持增量跳过和保护 PS/ACR 修改过的 XMP） |
@@ -301,7 +301,7 @@ node --check src/review/assets/review.js
 python .github/scripts/check-review.py --binary target/release/pic_process.exe
 ```
 
-- **CI（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)）**：在 Windows、Linux x86_64 与 ARM64 上运行测试、RustSec 依赖审计（`cargo audit`）、合成照片复核冒烟测试与双架构容器 Trivy 静态扫描；并禁止私人照片与本地状态进入 Git。
+- **CI。** Windows x64 和 Linux amd64/arm64 运行 Rust 测试。Windows 还构建四个发行程序、审计内嵌依赖，并用合成照片验证复核与评分。双架构容器执行 Trivy 静态扫描。独立作业检查 RustSec 公告以及 Git 中的照片和私有状态文件。[CI 工作流](.github/workflows/ci.yml)
 - **Release（[`.github/workflows/release.yml`](.github/workflows/release.yml)）**：要求版本标签指向 `main` 上已通过 CI 与 CodeQL 的提交，核对 `Cargo.toml` 版本，发布带 GitHub 构建证明的 Windows 产物与双架构 GHCR 镜像。
 
 ### 历史性能参考（16 核机器实测）

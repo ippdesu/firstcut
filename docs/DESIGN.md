@@ -1,6 +1,6 @@
 # firstcut — 当前设计与实现约定
 
-> 当前设计对应 **v1.4.2** 及其后续主干演进（非破坏导出、Web 欢迎入口与双目录/多品牌 RAW 工作区、三态选片标记与灯箱体验优化）。
+> 当前设计对应 **v1.5.0**，涵盖单目录与双卡工作区、三态选片、批量标记、连拍对比和非破坏导出。
 > 本文件是当前架构设计与实现约定的唯一维护入口；使用方法见 [README](../README.md)，版本变化见 [版本说明](RELEASE_NOTES.md)，漏洞报告见 [安全政策](../SECURITY.md)，历史评审、旧里程碑与已停止路线研究见 [历史归档](history/README.md)。
 
 ## 1. 产品边界与交付状态
@@ -30,7 +30,7 @@ firstcut 是 Rust 编写的本地照片初筛与复核工具。支持单目录�
 
 人工星级、三态选片标记（`manual_flag`）与人工连拍覆盖同时记录相对路径与文件轻量内容指纹（文件大小 + 首尾各 64 KiB SHA-256），同一挂载点换卡后同路径的不同照片不会误继承旧卡的人工决定；首次导入旧版 `.firstcut/decisions.sqlite` 时会按原相册照片补齐指纹，通过 `imported_legacy_decision` 按条目记录迁移与清除状态（删移其他照片后不会复活已清除的旧覆盖），无法确认来源的旧记录保留在库中但不自动应用；读取照片指纹失败时匹配阶段保留算法结果、保存阶段明确报错。移动或重命名照片、改变所选根目录后，相对路径可能变化，不承诺自动迁移。JPG 与其配对 RAW 使用同一最终星级与选片标记。XMP 是导出结果，不是人工决定的唯一存储；旧版仅写进 XMP 的人工星级不会自动导入决定库。
 
-人工星级、三态选片标记与人工连拍保留覆盖统一保存在本机工作区 `decisions.sqlite`，并通过 `selection` 同步驱动 `review`、CLI `score`（CSV/XMP）与 `export`（包括 `export --picked` / `--flag` 及未评分照片的人工星级 XMP 导出）。
+三项人工决定彼此独立。选片标记用于复核筛选、CSV 的 `curation_flag` 和 `export --picked` / `--flag`。人工星级决定最终评分星级和导出的 `xmp:Rating`，未评分照片也可使用。人工连拍覆盖决定有效的 `burst_keep`，供 CSV、XMP 和 `--keep-only` 使用。
 
 `analysis_mode` 标明 `ai` / `pixel`；`rating_source` 标明 `algorithm` / `manual`。模型整体不可用时可显式降级；已进入 AI 分析的单张推理失败应报告分析失败，不伪装成正常中性分。CSV 的 `analysis_ok` 可用于过滤失败或无配对 RAW；review 缓存没有失败记录表，无法完整区分“尚未评分”和“之前分析失败”。
 
@@ -44,7 +44,7 @@ firstcut 是 Rust 编写的本地照片初筛与复核工具。支持单目录�
 
 配对按三级策略执行：（1）同相对子目录且主干名一致 `(rel_dir_lower, stem_lower)`；（2）剩余未配对中全局唯一的主干名 `stem_lower`；（3）仍不唯一时按 `(stem_lower, 非空 EXIF DateTimeOriginal)` 唯一匹配；仍存在歧义的不猜测，保持未配对。
 
-“关联同名 RAW 照片”是工作区级偏好，UI、CLI `score` 和 `review` 共用；关闭后只处理 JPG。扫描跳过 `.firstcut/`、所选根下的 `Processed/` 输出子树，以及任何包含 `.firstcut-export` 标记文件的导出子目录；直接选择 `Processed/` 或导出目录本身则可以单独浏览。根目录顶层的成片 JPG 无法自动区分，建议单独放在 `Processed/`。
+单目录模式下，UI 与 CLI 共用「关联同名 RAW 照片」偏好，关闭后仅处理 JPG。双目录模式始终启用 RAW 配对。扫描跳过 `.firstcut/`、所选根下的 `Processed/` 及带 `.firstcut-export` 标记的导出子目录。直接选择这些成片目录可单独浏览。
 
 照片根统一规范化，Windows 去掉影响旧缓存匹配的 `\\?\` 路径形式。同一工作区不应因启动器、CLI 或进程工作目录不同而产生不同默认状态位置。
 
@@ -55,17 +55,17 @@ firstcut 是 Rust 编写的本地照片初筛与复核工具。支持单目录�
 | 本机工作区状态目录下路径 | 用途 / 保留方式 |
 |---|---|
 | `cache.sqlite` | 可重建的分析缓存 |
-| `decisions.sqlite` | 统一人工决定库（人工星级 + 三态选片标记（留用/剔除） + 人工连拍保留/舍弃覆盖，含内容指纹与逐条旧库迁移记录）；自动兼容并迁移旧版 `burst-overrides.json` |
+| `decisions.sqlite` | 人工星级、选片标记（留用／未定／剔除）、人工连拍覆盖，以及内容指纹和逐条旧库迁移记录 |
 | `scene-feedback.jsonl` | 场景纠正、备注与当时评分线索，需保留 |
 | `config.toml` | 当前评分配置；不存在时使用内置默认值 |
 | `ui-preferences.json` | RAW 关联和直方图抽样比例等工作区级偏好 |
-| `workspace.json` & 上级 `recent-workspaces.json` | 工作区元信息（含上次导出目录）与最近工作区历史（最多 10 条） |
-| `report.csv`、`scan-report.csv`、`metrics.csv` | 评分、扫描和调参报告 |
+| `workspace.json` | 工作区元信息及上次导出目录。最近的 10 个工作区另存于应用数据根目录的 `recent-workspaces.json` |
+| `report.csv`、`scan-report.csv` | 评分和扫描报告。独立调参工具默认将 `metrics.csv` 写到照片目录的 `.firstcut/`，可用 `-o` 指定位置 |
 | `thumbs/v2/` | 按照片清单身份生成；8192 个固定槽、每槽最多 64 KiB，碰撞时可重新生成 |
 | `review.log` | 评分与导出任务时间日志，严格限制为单文件 256 KiB |
 
 导出与 XMP 规则：
-- 单目录 CLI `score --xmp` 仍可在源目录照片旁写出 `<stem>.xmp`；Web UI 及双目录模式绝不向源目录/存储卡写 `.firstcut/` 或 `.xmp`。
+- 浏览、跑批和改星将状态保存在本机。单目录 CLI 可显式使用 `score --xmp` 将 `<stem>.xmp` 写在照片旁。单目录导出可选相册下的专用子目录，双目录导出必须使用独立于两处源目录的目标。
 - `export` 导出到目标目录时，若存在源 XMP（或已有人工决定），会在内存中无损合并最新人工星级后写入导出目录旁 `<stem>.xmp`（不修改源 XMP，也不覆盖已有 `crs:Exposure2012`）；目标根目录写 `.firstcut-export` 防二次扫描标记。
 
 CLI 显式 `--cache`、`--output`、`--config` 可覆盖对应路径；旧工作目录缓存不自动猜测或搬移，可用 `--cache` 明确读取。`config-template` 没有照片根参数，默认写当前目录 `.firstcut/firstcut-template.toml`；gallery 默认输出到输入报告旁。
@@ -140,13 +140,11 @@ JPEG 使用 `jpeg-decoder` 快速路径、`image` 兜底，全解码后 box 块�
 
 ## 6. XMP 与曝光建议
 
-侧车命名固定为 `<stem>.xmp`。同目录 JPG/RAW 共用侧车，跨目录配对则两端各写一份同名侧车，星级一致。导出包含 `xmp:Rating`、firstcut 五维子分与连拍信息（未评分照片仅存在人工星级时，通过 `export` 也可导出仅含 `xmp:Rating` 的侧车，同时保护已有 Adobe 曝光设置）；曝光容差带外才给建议，按 1/3 EV 取整、默认钳位 ±2 EV，`exposure_suggest_cap = 0` 关闭建议。
+Web 跑批将评分保存到工作区。`POST /api/rate` 将人工星级写入决定库并更新快照，侧车在导出时生成或合并。单目录 CLI 可显式运行 `score --xmp` 将侧车写在源照片旁。双目录使用 `export` 写到独立目标目录。按类型导出时，JPG 和 RAW 各自目录中的同名侧车使用相同星级。
 
-`firstcut:suggestedEV` 是信息元数据，常规 `score --xmp` 与 UI 默认跑批仅写入该字段，不触碰 Adobe `crs:*` 开发参数。只有当用户显式开启 `--xmp-exposure`、`[metric] exposure_write_crs = true` 或在 UI 勾选“写入建议曝光到 Adobe 开发参数”时，才会在尚无已有 `crs:Exposure2012` / `crs:Exposure` 的侧车中写入 `crs:Exposure2012`（搭配 `crs:HasSettings="True"` 与 `crs:ProcessVersion="11.0"`，且不降级已有更新的 `ProcessVersion`）；程序不修改照片像素。`POST /api/rate` 改星对已有 firstcut 侧车仅更新 `xmp:Rating`，不改动 `firstcut:suggestedEV` 或任何 `crs:*` 字段。
+导出遇到已有源侧车时，在内存中合并后写入目标副本。外部 Lightroom/ACR 侧车只更新或补充星级，兼容属性、自闭合元素和局部 XML 命名空间。对已有 firstcut 侧车，已评分的照片还会更新受管理的评分与连拍字段。无法合并时保留源侧车原文。目标侧车在前次导出后被人工编辑过，再导出会保留该文件。
 
-含 firstcut 命名空间的已有侧车仅合并受管理字段，兼容元素写法与 Adobe XMP SDK 规范化后的属性/自闭合标签写法，开启建议曝光写入时自动清理早期误写的 `crs:Exposure2`，但**绝不覆盖或删除侧车中已有的 `crs:Exposure2012` / `crs:Exposure` 人工曝光及其他外部 CRS 调整**（即便新算出的建议曝光为空）。无 firstcut 标记的侧车不覆盖，解析失败保护原文件。用户在 Lightroom 中改过的 firstcut 管理字段（如 `xmp:Rating`）仍可能在再次导出时被更新，不能承诺保护这些字段的后续人工修改。
-
-人工决定保存与侧车写入不是同一个事务：XMP 同步失败应提示，但已保存的人工星级仍有效。真实 Lightroom 导入与曝光效果尚未验收，不能用 XML 测试替代。
+新生成的已评分侧车包含 `xmp:Rating` 和 firstcut 评分字段。若照片只有人工星级，则生成仅含 `xmp:Rating` 的侧车。曝光容差带外才给出 `firstcut:suggestedEV`，按 1/3 EV 取整，默认限制在 ±2 EV。用户可显式要求将建议写入 Adobe 开发参数，已有的 `crs:Exposure2012` / `crs:Exposure` 继续保留。真实 Lightroom/ACR 导入效果仍待验证。
 
 ## 7. 本地 Web UI 与交互约定
 
@@ -177,6 +175,8 @@ HTTP 端点：
 - **数据与图像（需会话）**：`GET /api/workspace/status`、`GET /api/photos`、`GET /api/load`、`GET /thumb`、`GET /image`
 - **任务、工作区、标注与配置（需会话 + 写接口来源校验）**：`POST /api/workspace/pick-folder`、`POST /api/workspace/open`、`POST /api/workspace/recent/remove`、`GET /api/job`、`POST /api/score/run`、`POST /api/export/pick-folder`、`POST /api/export/preview`、`POST /api/export/run`、`POST /api/export/cancel`、`POST /api/export/open`、`POST /api/rate`、`POST /api/flag`、`POST /api/flag/batch`、`POST /api/burst/keep`、`POST /api/scene-feedback`、`GET/POST /api/config`、`GET/POST /api/ui-settings`、`GET/POST /api/control`
 
+同一个浏览器登录会话可以切换工作区。`GET /api/photos` 返回的 `session_id` 标识工作区快照会话。单张标记、改星、连拍覆盖、场景反馈及导出预览和执行均要求请求携带 `snapshot_session`，缺失返回 `400`，会话过期返回 `409`。Web 批量标记还提交所见快照版本和命中的照片路径，其他标签页即使把筛选结果换成相同数量的另一批照片，也需重新确认。界面收到冲突后重新加载快照。
+
 ## 8. 安全、验证与发布
 
 默认只监听 `127.0.0.1:8787`。复核链接中的访问凭据位于 URL fragment，不进入普通 HTTP 请求地址；页面兑换服务会话后清除链接片段。`POST /api/session` 具备滑动窗口失败限速（60 秒内连续失败 5 次返回 `429 Too Many Requests` 与 `Retry-After`）。会话按浏览器的协议、主机名和端口保存，由请求头显式发送，完整进程退出后失效。Windows 双击启动器通过当前登录会话内命名事件（`Local\firstcut-ui-reopen-8787`）唤起已有进程重开带凭据链接，不在磁盘或 HTTP 暴露凭据。访问校验在路由统一处理：公开页只返回页面框架与脚本，图片与照片元数据需要有效会话；写接口还要求匹配服务地址的 Origin 和 JSON 请求体，并通过统一的取消安全执行器将异步写互斥锁（`OwnedMutexGuard`）、`JobState` 写守卫（与跑批、导出及服务关闭互斥）及 `AppState` 一并移入 `spawn_blocking` 任务——即使客户端中途断连取消 HTTP 请求，后台任务仍会持锁并持有守卫直到落盘、内存状态与快照全部更新完成。Web UI 导出相册外目录仅允许本机 Windows 桌面回环模式通过原生文件夹弹窗授权并由服务端颁发不透明 `target_id`（不接受浏览器任意外部路径，且打开资源管理器仅限服务端记录的最近导出目录）；容器/远程监听模式（`--bind 0.0.0.0`）仅允许相册内独立子目录（且拒绝相册根、`.firstcut` 与已有原片目录）。响应禁止第三方站点加载；原图只按当前快照的 JPG 身份读取并流式传输。
@@ -200,12 +200,12 @@ HTML 联系表转义所有元数据，只允许运行固定的排序脚本；读
 
 ## 9. 后续工作与未验收项
 
-### 9.1 近期已完成演进（v1.4.2 之后）
+### 9.1 v1.5.0 交付范围
 
 - **基线安全与可靠性加固（PR #14）**：保护 Lightroom 已有 `crs:Exposure2012`、取消安全写执行器、可移植相对路径缓存与固定模型哈希指纹、登录失败限速及 Windows 单实例重开唤起。
 - **统一连拍人工覆盖与非破坏导出（PR #16）**：连拍保留覆盖并入 `decisions.sqlite` 并统一作用于 CLI/CSV/XMP；新增 `pic_process export` 与 Web UI 导出弹窗（`split`/`flat`/`tree` 布局、预览、增量跳过、PS/ACR 侧车保护、中途取消与冲突防护）。
 - **Web 欢迎入口、双目录/多品牌 RAW 与零写入源目录（PR #17）**：`firstcut-ui` 直接打开 Web 欢迎页，支持单/双目录、多品牌 RAW 三级配对、最近工作区与本机状态隔离；引入照片内容指纹与 `imported_legacy_decision` 逐条迁移记录，防止换卡误继承及删移照片复活旧覆盖。
-- **三态选片标记、未评分打星与灯箱体验优化（当前分支）**：落地留用 (`P`) / 未定 (`U`) / 剔除 (`X`) 即时落盘、批量标记、未评分直接打星及导出星级 XMP、`export --picked` / `--flag`；并修复灯箱跨组/锁定循环切换、放大拖拽平移、时间正序/文件名倒序排序、胶片条排序一致与有界 LRU 邻近原图预加载。
+- **选片与灯箱（PR #18）。** 留用、剔除、未定与人工星级支持未评分照片，可批量标记并通过 `export --picked` / `--flag` 导出。灯箱支持组内或跨组循环切换、随排序排列的胶片条和有界邻近原图预加载。标记与导出会校验工作区会话和照片身份。
 
 ### 9.2 后续待办与未验收项
 
