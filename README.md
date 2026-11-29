@@ -1,59 +1,95 @@
 # firstcut — 本地照片初筛与复核工具
 
-用 Rust 编写的本地照片初筛评分与复核工具：支持单目录（`JPG + RAW` 同目录或子目录）与**双目录/双卡直连**（独立的 JPG 目录 + RAW 目录，兼容索尼 `.arw`、尼康 `.nef`/`.nrw`、佳能 `.cr2`/`.cr3`/`.crw`、松下 `.rw2`、富士 `.raf` 及 `.dng`/`.orf`/`.pef`），对 JPG 做**五维评分**（清晰度 / 曝光 / 噪点 / 构图 / 美学）与**连拍姿态去重**，提供本地 Web 复核界面，并输出 **CSV 报告** 与 **Lightroom XMP 星级侧车**。全程本地运行，照片不上传、不删改原片，Web UI 也不向源照片目录/存储卡写入任何状态文件。
+firstcut 在本机浏览、评分和筛选照片，把留用的 JPG、配对 RAW 和 Lightroom XMP 复制到后期目录。图像分析和直方图使用 SDR JPEG，原片留在原处。
 
-**v1.5.0** 支持直接从单卡或 JPG/RAW 双卡选片。即使还没跑评分，也能给照片打星、标记留用，再把选中的 JPG、配对 RAW 和星级侧车一起导出。分析和直方图使用 SDR JPEG。[Windows x64 下载](https://github.com/ippdesu/firstcut/releases/tag/v1.5.0) · [Linux amd64 / arm64 镜像](https://github.com/ippdesu/firstcut/pkgs/container/firstcut) · [版本说明与升级指南](docs/RELEASE_NOTES.md)
+**v1.5.0** · [直接下载 Windows 启动器](https://github.com/ippdesu/firstcut/releases/download/v1.5.0/firstcut-ui.exe) · [macOS / Linux 容器安装](#macos-和-linux-安装) · [AI 模型下载与放置](#ai-模型下载与放置) · [交给 AI 助手安装](docs/INSTALL_FOR_AI.md)
 
-## 文档导航
+## Windows x64 安装
 
-| 文档 | 内容 |
-|---|---|
-| [设计文档](docs/DESIGN.md) | 现行架构、四层数据模型、评分/缓存/配置约定、安全边界与后续计划 |
-| [版本说明](docs/RELEASE_NOTES.md) | 面向用户的各版本变更记录 |
-| [安全政策](SECURITY.md) | 安全支持版本与私密漏洞报告渠道 |
-| [文档总索引](docs/README.md) | 现行文档与历史归档维护规范 |
-| [历史与过期评审归档](docs/history/README.md) | 历次代码评审、早期里程碑、历史决策与已停止的 darktable 研究 |
+1. 下载 `firstcut-ui.exe` 并保存到常用文件夹，例如用户目录下的 `firstcut/`。只下载这个文件即可开始人工选片。[下载 firstcut-ui.exe](https://github.com/ippdesu/firstcut/releases/download/v1.5.0/firstcut-ui.exe)
+2. 双击 `firstcut-ui.exe`。默认浏览器会打开本机复核欢迎页并自动登录。
+3. 在欢迎页打开照片目录。一个相册内有 `JPG/` 和 `RAW/` 子文件夹时，选「单目录」，指向它们的上一级。JPG 和 RAW 分别在两张卡上时，选「双目录 / 双卡直连」，分别指定两处目录。
 
----
+日常使用双击启动器即可。命令行用户可另存 CLI 到同一目录，发布页还提供联系表和调参工具。[下载 pic_process.exe](https://github.com/ippdesu/firstcut/releases/download/v1.5.0/pic_process.exe) · [SHA-256 校验清单](https://github.com/ippdesu/firstcut/releases/download/v1.5.0/SHA256SUMS.txt) · [全部发布附件](https://github.com/ippdesu/firstcut/releases/tag/v1.5.0)
 
-## 核心架构概览
+## 第一次选片
+
+1. **打开照片。** 页面会显示扫描进度。看到「没有找到可用评分」时，可以选「继续未评分浏览」。单目录模式可在侧栏开关 RAW 配对，双目录模式会配对指定的 RAW 目录。
+2. **挑片或先跑评分。** 点照片进入灯箱，按 `P` 留用、`X` 剔除、`U` 恢复未定、`1–5` 打星。想生成自动分数时，点「重新评分」。纯像素评分可直接运行，人脸、姿态和美学评分需要下面四个模型文件。
+3. **导出留用照片。** 侧栏点「导出筛选结果」，选「仅导出全部『留用』照片」，核对预览的数量与目标目录后再开始。已保存的人工星级会写入导出的 XMP。
+
+Windows 用页面右上角的「退出程序」停止服务，重新双击可打开页面。容器在安装目录运行 `docker compose down` 停止。
+
+从旧版升级时，用单目录模式打开原来评分的目录，即可导入旧 `.firstcut/` 中可用的评分和人工决定。[v1.4.x 升级说明](docs/RELEASE_NOTES.md#从-v14x-升级)
+
+## AI 模型下载与放置
+
+人工选片、打星、导出和纯像素评分可以直接使用。要启用完整 AI 评分，下载以下四个固定版本文件，总计约 184 MB。按第二列命名，尤其留意最后两个文件。
+
+| 直接下载（Hugging Face） | 保存为 | 用途 |
+|---|---|---|
+| [CLIPIQA+ 模型](https://huggingface.co/86Cao/IQA-ONNX-Models/resolve/2e32ab1ad40c592da9d199f4c7fb8a2383bbae94/clipiqa_model.onnx?download=true) | `clipiqa_model.onnx` | 美学评分模型 |
+| [CLIPIQA+ 权重数据](https://huggingface.co/86Cao/IQA-ONNX-Models/resolve/2e32ab1ad40c592da9d199f4c7fb8a2383bbae94/clipiqa_model.onnx.data?download=true) | `clipiqa_model.onnx.data` | 与模型文件一起放进同一目录 |
+| [SCRFD 人脸模型（10g_bnkps.onnx）](https://huggingface.co/RuteNL/SCRFD-face-detection-ONNX/resolve/3d9a1b3bc9f8a50635817929118fb9184f5bc30b/10g_bnkps.onnx?download=true) | `scrfd_10g_bnkps.onnx` | 人脸检测 |
+| [YOLOv8n 姿态模型（model.onnx）](https://huggingface.co/Xenova/yolov8n-pose/resolve/da4224085e2f6ce4c9ff9b670e28765194619db2/onnx/model.onnx?download=true) | `yolov8n_pose.onnx` | 人体姿态检测 |
+
+**Windows 双击版**在 `firstcut-ui.exe` 旁建 `models` 文件夹，把四个文件直接放进去。
 
 ```text
-扫描 / EXIF / JPG+RAW 配对 (scan)
-        ↓  [cap-std 安全目录句柄边界: storage]
-增量分析缓存匹配 (cache.sqlite, CACHE_VERSION = 15)
-        ↓  未命中时
-JPEG 解码 + 像素指标 (decode / metrics) + ONNX AI 推理 (ai: SCRFD / YOLOv8-pose / CLIPIQA+)
-        ↓
-统一结果合成 (selection / dedup / decision: 当前权重、相对星级、连拍簇、人工决定覆盖)
-        ↓
-CSV 报告 / XMP 侧车 / 非破坏导出 (output / export)  &  本地 Web 复核台 (review: axum + 内嵌前端)
+firstcut/
+├── firstcut-ui.exe
+└── models/
+    ├── clipiqa_model.onnx
+    ├── clipiqa_model.onnx.data
+    ├── scrfd_10g_bnkps.onnx
+    └── yolov8n_pose.onnx
 ```
 
-- **四层数据分离与零写入源目录**：原始照片/存储卡（只读资产）→ 可重建分析缓存（`cache.sqlite`）→ 运行期算法建议（`selection` 共用逻辑）→ 持久化人工决定（`decisions.sqlite`，重评分不覆盖）。所有运行态数据统一存放在本机应用数据目录（Windows 默认 `%LOCALAPPDATA%\firstcut\workspaces\<工作区ID>\`，Linux 默认 `${XDG_DATA_HOME:-$HOME/.local/share}/firstcut/workspaces/<工作区ID>/`，可通过 `FIRSTCUT_DATA_DIR` 覆盖）；单目录模式下首次打开会自动只读导入旧版 `<照片目录>/.firstcut/` 历史数据。
-- **UI 与 CLI 统一**：同一工作区（单目录或 `--raw-dir` 双目录）共用本地数据目录下的缓存、配置、报告与 RAW 关联偏好，避免切换入口导致数据不一致。
-- 详细架构约定、算法细节与安全设计见 [`docs/DESIGN.md`](docs/DESIGN.md)。
+- **Docker** 把四个文件放到宿主机 `.env` 中 `MODEL_DIR` 指定的目录。按下方示例配置就是 `~/firstcut/models/`，容器会在 `/app/models` 读取。
+- **CLI** 默认从终端当前目录的 `models/` 读取，也可以用 `FIRSTCUT_MODEL_DIR` 指定绝对路径。
 
----
+放好模型后，Windows 双击版先退出并重新打开。在侧栏取消勾选「跳过 AI」再点「重新评分」。程序会核对文件大小和 SHA-256。若任务日志显示降级为纯像素评分，按日志核对路径、文件名与下载是否完整。评分报告 `analysis_mode` 为 `ai` 表示该行使用了 AI，`pixel` 表示纯像素。
 
-## 快速开始
+## macOS 和 Linux 安装
 
-### 方式一：Windows 双击启动复核 UI（推荐）
+Apple Silicon 和 ARM64 Linux 使用 `linux/arm64`，Intel Mac 和 x64 Linux 使用 `linux/amd64`。Docker 会根据主机自动选择镜像。先安装并启动 Docker，确认 `docker compose version` 可用。[Mac 的 Docker Desktop](https://docs.docker.com/desktop/setup/install/mac-install/) · [Linux 的 Docker Engine](https://docs.docker.com/engine/install/) · [Linux 的 Compose 插件](https://docs.docker.com/compose/install/linux/)
 
-从 [GitHub Releases](https://github.com/ippdesu/firstcut/releases) 下载发行包，双击 `firstcut-ui.exe`：
+1. 在相册外新建安装目录。下面的命令下载本版的 Compose 配置，并建立持久化状态目录和模型目录。
 
-1. **Web 欢迎入口与工作区选择**：
-   - 双击 `firstcut-ui.exe` 直接在浏览器打开本地 Web 欢迎页（不再前置阻塞弹窗），支持**单目录模式**与**双卡/双目录模式**（分别选择 JPG 目录与 RAW 目录），并展示最多 10 个**最近工作区**及可用性状态。
-   - 默认递归扫描所选目录，并跳过名为 `Processed/` 的输出子目录及含 `.firstcut-export` 标记的导出目录（要浏览成片可直接选择 `Processed/` 本身；建议不要把成片散放在活动根目录顶层）。
-2. **模型目录**：发行包不含 AI 模型（见下方[模型准备](#模型准备一次性)）。请将模型放到 `firstcut-ui.exe` 同级的 `models/` 目录（开发环境下启动器也会自动向上查找仓库根目录的 `models/`）。
-3. **浏览、复核与导出**：
-   - 浏览器自动打开并登录，立即展示扫描阶段与进度；未找到已有评分时，可切回欢迎页重选或先以未评分状态浏览，再通过侧栏**“重新评分”**触发跑批。
-   - 在灯箱按 `P` 留用、`X` 剔除、`U` 恢复未定，按 `1–5` 打星。要只复制留用照片，在「导出筛选结果」中选「仅导出全部『留用』照片」，先看预览再导出。
-   - 侧栏可以切换工作区。单目录模式可开关「关联同名 RAW 照片」，偏好由 UI 与 CLI 共用。双目录模式始终配对指定 RAW 目录。
-   - 双目录模式下导出默认指向本机独立目标目录（记住上次导出路径，阻止写入源卡根目录/上级目录），并在内存中将最新人工星级合并进导出的 XMP 侧车。
-   - 页面右上角提供**“重启服务”**（重载配置与快照）和**“退出程序”**（释放 `8787` 端口）；评分运行中会拒绝这两项操作。仅关闭浏览器标签页不会退出服务，再次双击 `firstcut-ui.exe` 可重新打开运行中的页面。
+   ```bash
+   mkdir -p "$HOME/firstcut"
+   cd "$HOME/firstcut"
+   curl -fL -o compose.yaml https://raw.githubusercontent.com/ippdesu/firstcut/v1.5.0/compose.yaml
+   mkdir -p data models
+   ```
 
-### 方式二：命令行（CLI）
+2. 在 `compose.yaml` 旁新建名为 `.env` 的文本文件。替换 `PHOTO_DIR` 为照片根目录的绝对路径（可以包含 `JPG/` 和 `RAW/` 子目录）。用终端的 `id -u` 和 `id -g` 结果替换示例数字，用 `openssl rand -hex 32` 的结果填入登录口令。
+
+   ```dotenv
+   PHOTO_DIR='/Users/your-name/Pictures/album'
+   DATA_DIR=./data
+   MODEL_DIR=./models
+   FIRSTCUT_UID=501
+   FIRSTCUT_GID=20
+   FIRSTCUT_IMAGE=ghcr.io/ippdesu/firstcut:1.5.0
+   FIRSTCUT_ACCESS_TOKEN=替换为生成的随机口令
+   ```
+
+3. 在这个目录执行以下命令，然后打开 [本机复核页面](http://127.0.0.1:8787/) 并输入刚生成的口令。
+
+   ```bash
+   docker compose config --quiet && docker compose up -d
+   ```
+
+登录后显示 `PHOTO_DIR` 对应的照片。缓存、星级与选片决定保存在 `DATA_DIR`，重建容器时继续使用同一目录。已有安装可按版本说明更新配置。[Docker 升级步骤](docs/RELEASE_NOTES.md#从-v14x-升级) · [容器镜像](https://github.com/ippdesu/firstcut/pkgs/container/firstcut)
+
+## 让 AI 助手协助安装
+
+把安装指南发给有本机终端权限的 AI 助手，可以这样说：「请按这个指南帮我安装 firstcut 并打开复核界面。我想先人工选片。」如果需要模型，把最后一句改成「我也需要 AI 评分」。[AI 助手安装指南](docs/INSTALL_FOR_AI.md)
+
+## 命令行使用
+
+Windows 下载 `pic_process.exe` 后，从该文件所在目录运行，例如 `.\pic_process.exe review "D:\Pictures\album"`。以下示例使用已加入 PATH 的 `pic_process` 命令。
 
 ```bash
 # 1. 仅扫描建索引（EXIF + JPG/RAW 配对，不评分；支持 --raw-dir 双目录）
@@ -106,48 +142,11 @@ pic_process-tune <照片目录>                            # 导出原始指标�
 
 > **访问凭据与链接**：复核链接自带自动登录凭据；使用 `--no-browser` 时请复制终端输出的完整链接（勿分享含凭据的链接）。直接访问不带凭据的地址需手动输入凭据或复用已有会话。
 
-### 方式三：Linux / macOS（Docker 容器）
+CLI 在非回环地址监听时需配置 `FIRSTCUT_ACCESS_TOKEN`。使用端口映射或反向代理时设置 `FIRSTCUT_PUBLIC_URL`，公网地址使用 HTTPS，代理保留外部 `Host` 和 `Origin`。[复核访问约定](docs/DESIGN.md#8-安全验证与发布)
 
-Apple Silicon 用户可通过 Docker Desktop 运行 `linux/arm64` 镜像，Intel/AMD 机器使用 `linux/amd64`。Docker 会自动选择架构。使用本版本的 [compose.yaml](compose.yaml) 和 [.env.example](.env.example) 配置相册与持久化目录。
+## 详细文档
 
-1. 复制 `.env.example` 为 `.env`，生成随机访问凭据（`openssl rand -hex 32`）并填写路径（`DATA_DIR` 用于持久化保存缓存、人工决定与配置，跨 `docker compose down` 保留，且按 `PHOTO_DIR` 自动隔离不同相册）：
-
-```dotenv
-PHOTO_DIR=/Users/你的用户名/Pictures/活动目录
-DATA_DIR=/Users/你的用户名/firstcut-data
-MODEL_DIR=/Users/你的用户名/firstcut-models
-FIRSTCUT_IMAGE=ghcr.io/ippdesu/firstcut:1.5.0
-FIRSTCUT_ACCESS_TOKEN=<随机生成的 32-128 位凭据>
-```
-
-2. 提前创建 `DATA_DIR`，映射当前用户权限并启动容器：
-
-```bash
-mkdir -p /Users/你的用户名/firstcut-data
-export FIRSTCUT_UID="$(id -u)"
-export FIRSTCUT_GID="$(id -g)"
-docker compose pull
-docker compose up -d
-```
-
-3. 打开 <http://127.0.0.1:8787> 输入 `FIRSTCUT_ACCESS_TOKEN` 登录；使用完毕后运行 `docker compose down`（状态保留在宿主机 `DATA_DIR`）。
-
-- 容器默认只映射宿主机回环地址 `127.0.0.1:8787`，`DATA_DIR` 挂载到 `/app/data`（`FIRSTCUT_DATA_DIR=/app/data`，并通过 `FIRSTCUT_WORKSPACE_KEY=${PHOTO_DIR}` 按宿主机相册路径隔离），`MODEL_DIR` 只读挂载到 `/app/models`，`PHOTO_DIR` 挂载到 `/photos`（仅在使用容器内相册子目录导出或 CLI `--xmp` 时写入）。
-- 直接运行 CLI 并使用 `--bind 0.0.0.0` 时，必须提供 `FIRSTCUT_ACCESS_TOKEN`；若经端口映射或反向代理暴露，请配置 `FIRSTCUT_PUBLIC_URL`（非本机地址须使用 HTTPS，且代理需保留外部 `Host` 与 `Origin`）。
-
----
-
-## 模型准备（一次性）
-
-`score` 完整模式需要 `models/` 目录（或 `FIRSTCUT_MODEL_DIR` 指定目录）下的三个固定版本模型（已 gitignore，不随源码或 Release 分发）：
-
-| 文件 | 来源 | 大小 |
-|---|---|---|
-| `clipiqa_model.onnx` + `clipiqa_model.onnx.data` | [86Cao/IQA-ONNX-Models 固定版本](https://huggingface.co/86Cao/IQA-ONNX-Models/tree/2e32ab1ad40c592da9d199f4c7fb8a2383bbae94)（保留原文件名） | ~153 MB |
-| `scrfd_10g_bnkps.onnx` | [RuteNL 的 10g_bnkps.onnx](https://huggingface.co/RuteNL/SCRFD-face-detection-ONNX/blob/3d9a1b3bc9f8a50635817929118fb9184f5bc30b/10g_bnkps.onnx)（下载后改成左侧文件名） | 16.9 MB |
-| `yolov8n_pose.onnx` | [Xenova 的 onnx/model.onnx](https://huggingface.co/Xenova/yolov8n-pose/blob/da4224085e2f6ce4c9ff9b670e28765194619db2/onnx/model.onnx)（下载后改成左侧文件名） | 13.5 MB |
-
-推理前会核对上述固定版本的 **SHA‑256**。模型缺失或校验失败时，`score` 会提示并降级为纯像素评分；CSV 的 `analysis_mode` 列会标明 `ai` 或 `pixel`，两者在缓存中严格隔离。
+[现行设计与架构](docs/DESIGN.md) · [版本与升级说明](docs/RELEASE_NOTES.md) · [文档总索引](docs/README.md) · [安全政策](SECURITY.md)
 
 ---
 

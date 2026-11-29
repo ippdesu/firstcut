@@ -6,7 +6,8 @@
 
 | 文档 | 职责 |
 |---|---|
-| [`../README.md`](../README.md) | 项目首页：快速上手、Windows 启动器 / CLI / Docker 用法、模型准备、目录结构与测试入口 |
+| [`../README.md`](../README.md) | 下载启动器、安装容器、首次选片、下载和放置模型、CLI 用法 |
+| [`INSTALL_FOR_AI.md`](INSTALL_FOR_AI.md) | 给 AI 助手的安装、模型校验、启动验证及交接步骤 |
 | [`DESIGN.md`](DESIGN.md) | **唯一现行设计与实现约定**：产品边界、四层数据模型、目录/缓存/配置语义、五维评分与连拍算法、Web UI、安全模型与后续计划 |
 | [`RELEASE_NOTES.md`](RELEASE_NOTES.md) | v1.5.0 的选片工作流、从 v1.4.x 升级的步骤，以及历次发行记录 |
 | [`../SECURITY.md`](../SECURITY.md) | 安全支持版本范围与私密漏洞报告渠道 |
