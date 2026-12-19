@@ -8,7 +8,8 @@
 |---|---|
 | [`../README.md`](../README.md) | 下载启动器、安装容器、首次选片、下载和放置模型、CLI 用法 |
 | [`INSTALL_FOR_AI.md`](INSTALL_FOR_AI.md) | 给 AI 助手的安装、模型校验、启动验证及交接步骤 |
-| [`DESIGN.md`](DESIGN.md) | **唯一现行设计与实现约定**：产品边界、四层数据模型、目录/缓存/配置语义、五维评分与连拍算法、Web UI、安全模型与后续计划 |
+| [`DESIGN.md`](DESIGN.md) | 现行设计与实现约定，涵盖产品边界、数据模型、目录与缓存、评分与连拍、Web UI、安全模型和待验收项 |
+| [`dev_note.md`](dev_note.md) | 下一轮开发计划、索尼对焦点调研、Windows UI 方案、验收办法和备选功能 |
 | [`RELEASE_NOTES.md`](RELEASE_NOTES.md) | v1.5.0 的选片工作流、从 v1.4.x 升级的步骤，以及历次发行记录 |
 | [`../SECURITY.md`](../SECURITY.md) | 安全支持版本范围与私密漏洞报告渠道 |
 
